@@ -13,9 +13,10 @@
 //! Notes on signed distance:
 //! - The sign is defined using the outward normal estimated from the curve
 //!   tangent at the closest point. We take the outward normal as the tangent
-//!   rotated by -90 degrees. For CCW-oriented closed curves, points outside are
-//!   positive and inside are negative. For other orientations, the sign will be
-//!   consistent but may flip depending on your curve's direction.
+//!   rotated by -90 degrees, and define `signed_distance = (p - C(t*)) · n`.
+//!   For CCW-oriented closed curves, points outside are positive and inside are
+//!   negative. For other orientations, the sign will be consistent but may flip
+//!   depending on your curve's direction.
 
 use nalgebra::{Vector2, vector};
 use core::ops::RangeInclusive;
@@ -298,9 +299,7 @@ where
     let dt = (b - a) / (n as f32 - 1.0);
     let mut best_t = a;
     let mut best_d2 = d2(a);
-    let mut prev_t = a;
-    let mut prev_v = f(a);
-    let mut prev_d = (prev_v - p).norm();
+    let mut prev_d = (f(a) - p).norm();
 
     // Track candidate brackets [l, r] around sampled local dips
     let mut brackets: Vec<(f32, f32)> = Vec::with_capacity(128);
@@ -327,8 +326,6 @@ where
             }
         }
 
-        prev_t = t;
-        prev_v = v;
         prev_d = dist;
     }
 
@@ -360,7 +357,7 @@ where
     let tnorm = tangent.norm();
     let signed_distance = if tnorm > 1e-8 {
         let n_outward = rotate_right_90(tangent) / tnorm; // unit outward normal
-        (closest - p).dot(&n_outward)
+        (p - closest).dot(&n_outward)
     } else {
         0.0
     };
@@ -387,8 +384,8 @@ where
     let mut fx = f(x);
     let mut fw = fx;
     let mut fv = fx;
-    let mut d = 0.0;
-    let mut e = 0.0;
+    let mut d: f32 = 0.0;
+    let mut e: f32 = 0.0;
 
     for _ in 0..max_iter {
         let m = 0.5 * (a + c);
@@ -467,7 +464,7 @@ fn rotate_right_90(v: Vector2<f32>) -> Vector2<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use core::f32::consts::TAU;
+    use core::f32::consts::PI;
 
     fn circle(t: f32) -> Vector2<f32> {
         vector![t.cos(), t.sin()]
@@ -479,7 +476,7 @@ mod tests {
     #[test]
     fn nearest_on_circle_basic() {
         let p = vector![1.5, 0.0];
-        let res = nearest_t_with_derivative(p, circle, circle_d, 0.0..=TAU, NearestOptions::default());
+        let res = nearest_t_with_derivative(p, circle, circle_d, 0.0..=2.0*PI, NearestOptions::default());
         // Nearest point should be near (1, 0) at t ~ 0 or 2π
         assert!(res.point.x > 0.999 && res.point.y.abs() < 1e-3, "closest point = {:?}", res.point);
         assert!((res.distance - 0.5).abs() < 1e-3, "distance = {}", res.distance);
@@ -490,7 +487,7 @@ mod tests {
     #[test]
     fn nearest_on_circle_inside_negative() {
         let p = vector![0.5, 0.0];
-        let res = nearest_t_with_derivative(p, circle, circle_d, 0.0..=TAU, NearestOptions::default());
+        let res = nearest_t_with_derivative(p, circle, circle_d, 0.0..=2.0*PI, NearestOptions::default());
         assert!((res.distance - 0.5).abs() < 1e-3);
         assert!(res.signed_distance < 0.0);
     }
@@ -500,10 +497,10 @@ mod tests {
         let p = vector![-3.0, 0.0];
         let opts = NearestOptions { samples: 32, ..Default::default() };
         // For unit circle, |C'(t)| = 1 for all t
-        let rejected = is_definitely_far(p, circle, 0.0..=TAU, 0.2, Some(1.0), opts.samples);
+        let rejected = is_definitely_far(p, circle, 0.0..=2.0*PI, 0.2, Some(1.0), opts.samples);
         assert!(rejected);
         // The combined API should return None when thresholded
-        let res = nearest_t_within(p, circle, 0.0..=TAU, 0.2, Some(1.0), opts);
+        let res = nearest_t_within(p, circle, 0.0..=2.0*PI, 0.2, Some(1.0), opts);
         assert!(res.is_none());
     }
 }
