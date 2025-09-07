@@ -209,6 +209,19 @@ where
     Some(nearest_t(p, f, t_range, options))
 }
 
+/// Return the unsigned distance from point `p` to the curve `f(t)` over `t_range`.
+pub fn distance_to_curve<F>(
+    p: Vector2<f32>,
+    f: F,
+    t_range: RangeInclusive<f32>,
+    options: NearestOptions,
+) -> f32
+where
+    F: Fn(f32) -> Vector2<f32> + Copy,
+{
+    nearest_t(p, f, t_range, options).distance
+}
+
 /// Return `true` if the point is within `threshold` distance of the curve.
 ///
 /// Uses the same conservative early-out as [`nearest_t_within`]. If the point is
@@ -250,6 +263,24 @@ where
         vector![xy.0, xy.1]
     };
     nearest_t_within(p, fv, t_range, threshold, speed_upper_bound, options)
+}
+
+/// Tuple-friendly unsigned distance from `(x, y)` to curve `f(t)` in `t_range`.
+pub fn distance_to_curve_tuple<F>(
+    p: (f32, f32),
+    f: F,
+    t_range: RangeInclusive<f32>,
+    options: NearestOptions,
+) -> f32
+where
+    F: Fn(f32) -> (f32, f32) + Copy,
+{
+    let p = vector![p.0, p.1];
+    let fv = move |t: f32| -> Vector2<f32> {
+        let xy = f(t);
+        vector![xy.0, xy.1]
+    };
+    distance_to_curve(p, fv, t_range, options)
 }
 
 /// Tuple-friendly predicate: is `(x, y)` within `threshold` distance of curve `f`?
