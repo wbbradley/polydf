@@ -18,8 +18,9 @@
 //!   negative. For other orientations, the sign will be consistent but may flip
 //!   depending on your curve's direction.
 
-use nalgebra::{Vector2, vector};
 use core::ops::RangeInclusive;
+
+use nalgebra::{Vector2, vector};
 
 /// Result of a nearest-point query on a parametric curve.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -42,7 +43,9 @@ pub struct NearestOptions {
     pub samples: usize,
     /// Tolerance on parameter `t` for local minimization.
     pub tol_t: f32,
-    /// Tolerance on distance change for convergence.
+    /// Tolerance on distance change for convergence (world units).
+    /// If > 0, local minimization may stop early when improvement in
+    /// distance is below this threshold.
     pub tol_d: f32,
     /// Maximum iterations for local minimization.
     pub max_iter: usize,
@@ -203,7 +206,14 @@ pub fn nearest_t_within<F>(
 where
     F: Fn(f32) -> Vector2<f32> + Copy,
 {
-    if is_definitely_far(p, f, t_range.clone(), threshold, speed_upper_bound, options.samples) {
+    if is_definitely_far(
+        p,
+        f,
+        t_range.clone(),
+        threshold,
+        speed_upper_bound,
+        options.samples,
+    ) {
         return None;
     }
     Some(nearest_t(p, f, t_range, options))
@@ -238,7 +248,14 @@ pub fn within_threshold<F>(
 where
     F: Fn(f32) -> Vector2<f32> + Copy,
 {
-    if is_definitely_far(p, f, t_range.clone(), threshold, speed_upper_bound, options.samples) {
+    if is_definitely_far(
+        p,
+        f,
+        t_range.clone(),
+        threshold,
+        speed_upper_bound,
+        options.samples,
+    ) {
         return false;
     }
     let res = nearest_t(p, f, t_range, options);
@@ -314,7 +331,10 @@ where
     F: Fn(f32) -> Vector2<f32> + Copy,
     DOption: Fn(f32) -> Vector2<f32> + Copy,
 {
-    assert!(t_range.start().is_finite() && t_range.end().is_finite(), "t_range must be finite");
+    assert!(
+        t_range.start().is_finite() && t_range.end().is_finite(),
+        "t_range must be finite"
+    );
     let a = *t_range.start();
     let b = *t_range.end();
     assert!(a < b, "t_range must satisfy start < end");
@@ -362,7 +382,11 @@ where
 
     // If we didn't find any brackets (e.g., monotonic distance), create a few.
     if brackets.is_empty() {
-        let thirds = [(a, a + (b - a) / 3.0), (a + (b - a) / 3.0, a + 2.0 * (b - a) / 3.0), (a + 2.0 * (b - a) / 3.0, b)];
+        let thirds = [
+            (a, a + (b - a) / 3.0),
+            (a + (b - a) / 3.0, a + 2.0 * (b - a) / 3.0),
+            (a + 2.0 * (b - a) / 3.0, b),
+        ];
         for (l, r) in thirds {
             brackets.push((l, r));
         }
@@ -370,7 +394,7 @@ where
 
     // Locally minimize d2 on each bracket using a compact Brent-like search.
     for (l0, r0) in brackets.into_iter() {
-        let (t_star, d2_star) = minimize_1d(d2, l0, r0, options.tol_t, options.max_iter);
+        let (t_star, d2_star) = minimize_1d(d2, l0, r0, options.tol_t, options.tol_d, options.max_iter);
         if d2_star < best_d2 {
             best_d2 = d2_star;
             best_t = t_star;
@@ -393,16 +417,15 @@ where
         0.0
     };
 
-    NearestResult { t: best_t, point: closest, distance, signed_distance }
+    NearestResult {
+        t: best_t,
+        point: closest,
+        distance,
+        signed_distance,
+    }
 }
 
-fn minimize_1d<F>(
-    f: F,
-    mut a: f32,
-    mut c: f32,
-    tol: f32,
-    max_iter: usize,
-) -> (f32, f32)
+fn minimize_1d<F>(f: F, mut a: f32, mut c: f32, tol: f32, tol_d: f32, max_iter: usize) -> (f32, f32)
 where
     F: Fn(f32) -> f32,
 {
@@ -417,8 +440,13 @@ where
     let mut fv = fx;
     let mut d: f32 = 0.0;
     let mut e: f32 = 0.0;
+    let mut best_fx = fx.min(fw.min(fv));
+    let use_tol_d = tol_d > 0.0;
+    let tol_d2 = tol_d * tol_d;
+    let mut iters = 0usize;
 
     for _ in 0..max_iter {
+        iters += 1;
         let m = 0.5 * (a + c);
         let tol1 = tol * x.abs() + 1e-8_f32;
         let tol2 = 2.0 * tol1;
@@ -456,18 +484,49 @@ where
             d = phi * e;
         }
 
-        u = if d.abs() >= tol1 { x + d } else { x + if d > 0.0 { tol1 } else { -tol1 } };
+        u = if d.abs() >= tol1 {
+            x + d
+        } else {
+            x + if d > 0.0 { tol1 } else { -tol1 }
+        };
         let fu = f(u);
 
         if fu <= fx {
-            if u < x { c = x; } else { a = x; }
-            v = w; fv = fw; w = x; fw = fx; x = u; fx = fu;
+            if u < x {
+                c = x;
+            } else {
+                a = x;
+            }
+            v = w;
+            fv = fw;
+            w = x;
+            fw = fx;
+            x = u;
+            fx = fu;
         } else {
-            if u < x { a = u; } else { c = u; }
+            if u < x {
+                a = u;
+            } else {
+                c = u;
+            }
             if fu <= fw || w == x {
-                v = w; fv = fw; w = u; fw = fu;
+                v = w;
+                fv = fw;
+                w = u;
+                fw = fu;
             } else if fu <= fv || v == x || v == w {
-                v = u; fv = fu;
+                v = u;
+                fv = fu;
+            }
+        }
+
+        // Early exit if improvement in distance is below tol_d (checked in squared space).
+        if use_tol_d && iters >= 4 {
+            let new_best = fx.min(fw.min(fv));
+            let improvement = best_fx - new_best;
+            best_fx = new_best;
+            if improvement <= tol_d2 {
+                break;
             }
         }
     }
@@ -494,8 +553,9 @@ fn rotate_right_90(v: Vector2<f32>) -> Vector2<f32> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use core::f32::consts::PI;
+
+    use super::*;
 
     fn circle(t: f32) -> Vector2<f32> {
         vector![t.cos(), t.sin()]
@@ -507,10 +567,24 @@ mod tests {
     #[test]
     fn nearest_on_circle_basic() {
         let p = vector![1.5, 0.0];
-        let res = nearest_t_with_derivative(p, circle, circle_d, 0.0..=2.0*PI, NearestOptions::default());
+        let res = nearest_t_with_derivative(
+            p,
+            circle,
+            circle_d,
+            0.0..=2.0 * PI,
+            NearestOptions::default(),
+        );
         // Nearest point should be near (1, 0) at t ~ 0 or 2π
-        assert!(res.point.x > 0.999 && res.point.y.abs() < 1e-3, "closest point = {:?}", res.point);
-        assert!((res.distance - 0.5).abs() < 1e-3, "distance = {}", res.distance);
+        assert!(
+            res.point.x > 0.999 && res.point.y.abs() < 1e-3,
+            "closest point = {:?}",
+            res.point
+        );
+        assert!(
+            (res.distance - 0.5).abs() < 1e-3,
+            "distance = {}",
+            res.distance
+        );
         // With CCW circle and outward normal (rotate right), outside is positive
         assert!(res.signed_distance > 0.0);
     }
@@ -518,7 +592,13 @@ mod tests {
     #[test]
     fn nearest_on_circle_inside_negative() {
         let p = vector![0.5, 0.0];
-        let res = nearest_t_with_derivative(p, circle, circle_d, 0.0..=2.0*PI, NearestOptions::default());
+        let res = nearest_t_with_derivative(
+            p,
+            circle,
+            circle_d,
+            0.0..=2.0 * PI,
+            NearestOptions::default(),
+        );
         assert!((res.distance - 0.5).abs() < 1e-3);
         assert!(res.signed_distance < 0.0);
     }
@@ -526,12 +606,15 @@ mod tests {
     #[test]
     fn threshold_reject_with_speed_bound() {
         let p = vector![-3.0, 0.0];
-        let opts = NearestOptions { samples: 32, ..Default::default() };
+        let opts = NearestOptions {
+            samples: 32,
+            ..Default::default()
+        };
         // For unit circle, |C'(t)| = 1 for all t
-        let rejected = is_definitely_far(p, circle, 0.0..=2.0*PI, 0.2, Some(1.0), opts.samples);
+        let rejected = is_definitely_far(p, circle, 0.0..=2.0 * PI, 0.2, Some(1.0), opts.samples);
         assert!(rejected);
         // The combined API should return None when thresholded
-        let res = nearest_t_within(p, circle, 0.0..=2.0*PI, 0.2, Some(1.0), opts);
+        let res = nearest_t_within(p, circle, 0.0..=2.0 * PI, 0.2, Some(1.0), opts);
         assert!(res.is_none());
     }
 }

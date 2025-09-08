@@ -1,14 +1,19 @@
-use criterion::{black_box, criterion_group, criterion_main, Criterion};
+use criterion::{Criterion, black_box, criterion_group, criterion_main};
 use nalgebra::vector;
-use polydf::{
-    distance_to_curve, within_threshold, NearestOptions,
-};
+use polydf::{NearestOptions, distance_to_curve, within_threshold};
 
-fn circle(t: f32) -> nalgebra::Vector2<f32> { vector![t.cos(), t.sin()] }
-fn circle_d(t: f32) -> nalgebra::Vector2<f32> { vector![-t.sin(), t.cos()] }
+fn circle(t: f32) -> nalgebra::Vector2<f32> {
+    vector![t.cos(), t.sin()]
+}
+fn circle_d(t: f32) -> nalgebra::Vector2<f32> {
+    vector![-t.sin(), t.cos()]
+}
 
 fn bench_distance_curve(c: &mut Criterion) {
-    let opts = NearestOptions { samples: 64, ..Default::default() };
+    let opts = NearestOptions {
+        samples: 64,
+        ..Default::default()
+    };
     let range = 0.0..=2.0 * std::f32::consts::PI;
 
     // Points near the circle (radius ~1 with small perturbations)
@@ -32,7 +37,10 @@ fn bench_distance_curve(c: &mut Criterion) {
 }
 
 fn bench_within_threshold(c: &mut Criterion) {
-    let opts = NearestOptions { samples: 64, ..Default::default() };
+    let opts = NearestOptions {
+        samples: 64,
+        ..Default::default()
+    };
     let range = 0.0..=2.0 * std::f32::consts::PI;
     let threshold = 0.1_f32;
 
@@ -71,4 +79,3 @@ fn bench_within_threshold(c: &mut Criterion) {
 
 criterion_group!(benches, bench_distance_curve, bench_within_threshold);
 criterion_main!(benches);
-
