@@ -36,7 +36,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Fewer samples for speed in the example; adjust for quality/perf tradeoff.
     let opts = NearestOptions {
         samples: 150,
-        tol_d: x_max / width as f32 * 0.5,
         ..Default::default()
     };
 

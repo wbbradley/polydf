@@ -395,7 +395,8 @@ where
 
     // Locally minimize d2 on each bracket using a compact Brent-like search.
     for (l0, r0) in brackets.into_iter() {
-        let (t_star, d2_star) = minimize_1d(d2, l0, r0, options.tol_t, options.tol_d, options.max_iter);
+        let (t_star, d2_star) =
+            minimize_1d(d2, l0, r0, options.tol_t, options.tol_d, options.max_iter);
         if d2_star < best_d2 {
             best_d2 = d2_star;
             best_t = t_star;
