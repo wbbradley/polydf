@@ -1,3 +1,4 @@
+// Copyright (c) 2025 William Bradley
 //! polydf: Signed distance to 2D parametric curves.
 //!
 //! This crate provides routines to find the nearest parameter `t` and compute

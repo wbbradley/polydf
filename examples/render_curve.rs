@@ -1,3 +1,4 @@
+// Copyright (c) 2025 William Bradley
 use image::{ImageBuffer, Luma};
 use indicatif::{ProgressBar, ProgressStyle};
 use nalgebra::{Vector2, vector};

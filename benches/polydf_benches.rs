@@ -1,3 +1,4 @@
+// Copyright (c) 2025 William Bradley
 use criterion::{Criterion, black_box, criterion_group, criterion_main};
 use nalgebra::vector;
 use polydf::{NearestOptions, distance_to_curve, within_threshold};
