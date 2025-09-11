@@ -1,6 +1,27 @@
 // Copyright (c) 2025 William Bradley
 //! polydf: Distance queries for parametric curves (2D and 3D).
 //!
+//! - 2D curves: nearest point, unsigned and signed distance (using outward normal).
+//! - 3D curves: nearest point and unsigned distance (no signed distance for space curves).
+//!
+//! Example (3D helix):
+//!
+//! ```no_run
+//! use nalgebra::{Vector3, vector};
+//! use polydf::{NearestOptions, nearest_t_3d, distance_to_curve_3d};
+//!
+//! fn helix(t: f32) -> Vector3<f32> {
+//!     vector![t.cos(), t.sin(), 0.5 * t]
+//! }
+//!
+//! let p = vector![2.0, 0.0, 0.0];
+//! let t_range = -10.0f32..=10.0f32;
+//! let opts = NearestOptions::default();
+//! let res = nearest_t_3d(p, helix, t_range.clone(), opts);
+//! println!("t* = {} distance = {}", res.t, res.distance);
+//! let d = distance_to_curve_3d(p, helix, t_range, opts);
+//! ```
+//!
 //! This crate provides routines to find the nearest parameter `t` and compute
 //! the (optionally signed) distance from an arbitrary 2D point `p` to a
 //! differentiable parametric curve `C(t): f32 -> (f32, f32)`.
