@@ -1,6 +1,6 @@
 [package]
 name = "polydf"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "Distance queries for parametric curves in 2D and 3D (nearest point, unsigned distance, early-out with speed bounds)."
 readme = "README.md"
@@ -8,7 +8,7 @@ documentation = "https://docs.rs/polydf"
 keywords = ["geometry", "distance", "curve", "sdf", "nalgebra"]
 categories = ["mathematics", "science"]
 authors = ["Will Bradley"]
-license-file = "LICENSE"
+license = "MIT"
 
 [dependencies]
 nalgebra = "0.34.0"
