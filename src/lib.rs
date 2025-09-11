@@ -1,5 +1,5 @@
 // Copyright (c) 2025 William Bradley
-//! polydf: Signed distance to 2D parametric curves.
+//! polydf: Distance queries for parametric curves (2D and 3D).
 //!
 //! This crate provides routines to find the nearest parameter `t` and compute
 //! the (optionally signed) distance from an arbitrary 2D point `p` to a
@@ -21,7 +21,7 @@
 
 use core::ops::RangeInclusive;
 
-use nalgebra::{Vector2, vector};
+use nalgebra::{Vector2, Vector3, vector};
 
 /// Result of a nearest-point query on a parametric curve.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -34,6 +34,17 @@ pub struct NearestResult {
     pub distance: f32,
     /// Signed distance using outward normal (tangent rotated by -90 degrees).
     pub signed_distance: f32,
+}
+
+/// Result of a nearest-point query on a 3D parametric curve.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NearestResult3D {
+    /// The minimizing parameter value.
+    pub t: f32,
+    /// The closest point on the curve `C(t)`.
+    pub point: Vector3<f32>,
+    /// Unsigned Euclidean distance `|C(t) - p|`.
+    pub distance: f32,
 }
 
 /// Options controlling the search behavior.
@@ -115,6 +126,50 @@ where
     true
 }
 
+/// 3D variant: attempt to quickly reject queries that are provably farther
+/// than `threshold`, given an upper bound on the curve speed.
+pub fn is_definitely_far_3d<F>(
+    p: Vector3<f32>,
+    f: F,
+    t_range: RangeInclusive<f32>,
+    threshold: f32,
+    speed_upper_bound: Option<f32>,
+    samples: usize,
+) -> bool
+where
+    F: Fn(f32) -> Vector3<f32> + Copy,
+{
+    let l_opt = speed_upper_bound;
+    let Some(l) = l_opt else { return false };
+    if !t_range.start().is_finite() || !t_range.end().is_finite() {
+        return false;
+    }
+    let a = *t_range.start();
+    let b = *t_range.end();
+    if !(a < b) {
+        return false;
+    }
+
+    let n = samples.max(2);
+    let dt = (b - a) / (n as f32 - 1.0);
+    let mut prev_t = a;
+    let mut prev_d = (f(prev_t) - p).norm();
+    for i in 1..n {
+        let t = a + (i as f32) * dt;
+        let d = (f(t) - p).norm();
+
+        // Conservative lower bound on distance over [prev_t, t]
+        let lb = (prev_d.min(d) - l * (t - prev_t)).max(0.0);
+        if lb <= threshold {
+            return false;
+        }
+
+        prev_t = t;
+        prev_d = d;
+    }
+    true
+}
+
 /// Find nearest parameter `t` to point `p` on curve `f(t)` over `t_range`.
 ///
 /// - Uses multi-start local minimization of the squared distance seeded by
@@ -134,6 +189,20 @@ where
     nearest_t_impl(p, f, None::<fn(f32) -> Vector2<f32>>, t_range, options)
 }
 
+/// Find nearest parameter `t` to point `p` on a 3D curve `f(t)` over `t_range`.
+/// Returns the nearest parameter and unsigned distance.
+pub fn nearest_t_3d<F>(
+    p: Vector3<f32>,
+    f: F,
+    t_range: RangeInclusive<f32>,
+    options: NearestOptions,
+) -> NearestResult3D
+where
+    F: Fn(f32) -> Vector3<f32> + Copy,
+{
+    nearest_t_impl_3d(p, f, t_range, options)
+}
+
 /// Convenience wrapper for curves defined as `Fn(f32) -> (f32, f32)` and points as tuples.
 pub fn nearest_t_tuple<F>(
     p: (f32, f32),
@@ -150,6 +219,25 @@ where
         vector![xy.0, xy.1]
     };
     nearest_t(p, fv, t_range, options)
+}
+
+/// Convenience wrapper for 3D curves defined as `Fn(f32) -> (f32, f32, f32)`
+/// and points as tuples.
+pub fn nearest_t_tuple_3d<F>(
+    p: (f32, f32, f32),
+    f: F,
+    t_range: RangeInclusive<f32>,
+    options: NearestOptions,
+) -> NearestResult3D
+where
+    F: Fn(f32) -> (f32, f32, f32) + Copy,
+{
+    let p = vector![p.0, p.1, p.2];
+    let fv = move |t: f32| -> Vector3<f32> {
+        let xyz = f(t);
+        vector![xyz.0, xyz.1, xyz.2]
+    };
+    nearest_t_3d(p, fv, t_range, options)
 }
 
 /// Find nearest parameter `t` using both the curve `f` and its derivative `df`.
@@ -220,6 +308,33 @@ where
     Some(nearest_t(p, f, t_range, options))
 }
 
+/// 3D variant of thresholded query. If `speed_upper_bound` is provided and the
+/// point is provably farther than `threshold`, returns `None`. Otherwise runs a
+/// full nearest search and returns the result.
+pub fn nearest_t_within_3d<F>(
+    p: Vector3<f32>,
+    f: F,
+    t_range: RangeInclusive<f32>,
+    threshold: f32,
+    speed_upper_bound: Option<f32>,
+    options: NearestOptions,
+) -> Option<NearestResult3D>
+where
+    F: Fn(f32) -> Vector3<f32> + Copy,
+{
+    if is_definitely_far_3d(
+        p,
+        f,
+        t_range.clone(),
+        threshold,
+        speed_upper_bound,
+        options.samples,
+    ) {
+        return None;
+    }
+    Some(nearest_t_3d(p, f, t_range, options))
+}
+
 /// Return the unsigned distance from point `p` to the curve `f(t)` over `t_range`.
 pub fn distance_to_curve<F>(
     p: Vector2<f32>,
@@ -231,6 +346,19 @@ where
     F: Fn(f32) -> Vector2<f32> + Copy,
 {
     nearest_t(p, f, t_range, options).distance
+}
+
+/// 3D: Return the unsigned distance from point `p` to the curve `f(t)`.
+pub fn distance_to_curve_3d<F>(
+    p: Vector3<f32>,
+    f: F,
+    t_range: RangeInclusive<f32>,
+    options: NearestOptions,
+) -> f32
+where
+    F: Fn(f32) -> Vector3<f32> + Copy,
+{
+    nearest_t_3d(p, f, t_range, options).distance
 }
 
 /// Return `true` if the point is within `threshold` distance of the curve.
@@ -260,6 +388,32 @@ where
         return false;
     }
     let res = nearest_t(p, f, t_range, options);
+    res.distance <= threshold
+}
+
+/// 3D: Return `true` if the point is within `threshold` distance of the curve.
+pub fn within_threshold_3d<F>(
+    p: Vector3<f32>,
+    f: F,
+    t_range: RangeInclusive<f32>,
+    threshold: f32,
+    speed_upper_bound: Option<f32>,
+    options: NearestOptions,
+) -> bool
+where
+    F: Fn(f32) -> Vector3<f32> + Copy,
+{
+    if is_definitely_far_3d(
+        p,
+        f,
+        t_range.clone(),
+        threshold,
+        speed_upper_bound,
+        options.samples,
+    ) {
+        return false;
+    }
+    let res = nearest_t_3d(p, f, t_range, options);
     res.distance <= threshold
 }
 
@@ -424,6 +578,96 @@ where
         point: closest,
         distance,
         signed_distance,
+    }
+}
+
+fn nearest_t_impl_3d<F>(
+    p: Vector3<f32>,
+    f: F,
+    t_range: RangeInclusive<f32>,
+    options: NearestOptions,
+) -> NearestResult3D
+where
+    F: Fn(f32) -> Vector3<f32> + Copy,
+{
+    assert!(
+        t_range.start().is_finite() && t_range.end().is_finite(),
+        "t_range must be finite"
+    );
+    let a = *t_range.start();
+    let b = *t_range.end();
+    assert!(a < b, "t_range must satisfy start < end");
+
+    // Distance squared function
+    let d2 = |t: f32| -> f32 {
+        let q = f(t) - p;
+        q.dot(&q)
+    };
+
+    // Seed via uniform samples
+    let n = options.samples.max(8);
+    let dt = (b - a) / (n as f32 - 1.0);
+    let mut best_t = a;
+    let mut best_d2 = d2(a);
+    let mut prev_d = (f(a) - p).norm();
+
+    // Track candidate brackets [l, r] around sampled local dips
+    let mut brackets: Vec<(f32, f32)> = Vec::with_capacity(128);
+
+    for i in 1..n {
+        let t = a + (i as f32) * dt;
+        let v = f(t);
+        let dist = (v - p).norm();
+        let cur_d2 = dist * dist;
+        if cur_d2 < best_d2 {
+            best_d2 = cur_d2;
+            best_t = t;
+        }
+
+        // Detect a dip by comparing with neighbors (simple heuristic)
+        if i >= 2 {
+            let t_left = t - dt;
+            let d_left = (f(t_left) - p).norm();
+            if dist <= d_left && dist <= prev_d {
+                // Place a small bracket around local dip
+                let l = (t - dt).max(a);
+                let r = (t + dt).min(b);
+                brackets.push((l, r));
+            }
+        }
+
+        prev_d = dist;
+    }
+
+    // If we didn't find any brackets (e.g., monotonic distance), create a few.
+    if brackets.is_empty() {
+        let thirds = [
+            (a, a + (b - a) / 3.0),
+            (a + (b - a) / 3.0, a + 2.0 * (b - a) / 3.0),
+            (a + 2.0 * (b - a) / 3.0, b),
+        ];
+        for (l, r) in thirds {
+            brackets.push((l, r));
+        }
+    }
+
+    // Locally minimize d2 on each bracket using the same 1D method.
+    for (l0, r0) in brackets.into_iter() {
+        let (t_star, d2_star) =
+            minimize_1d(d2, l0, r0, options.tol_t, options.tol_d, options.max_iter);
+        if d2_star < best_d2 {
+            best_d2 = d2_star;
+            best_t = t_star;
+        }
+    }
+
+    let closest = f(best_t);
+    let distance = best_d2.sqrt();
+
+    NearestResult3D {
+        t: best_t,
+        point: closest,
+        distance,
     }
 }
 
@@ -617,6 +861,46 @@ mod tests {
         assert!(rejected);
         // The combined API should return None when thresholded
         let res = nearest_t_within(p, circle, 0.0..=2.0 * PI, 0.2, Some(1.0), opts);
+        assert!(res.is_none());
+    }
+
+    // 3D tests
+    fn line3d(t: f32) -> Vector3<f32> {
+        // Line along x-axis
+        vector![t, 0.0, 0.0]
+    }
+
+    fn helix(t: f32) -> Vector3<f32> {
+        // Unit-radius helix
+        vector![t.cos(), t.sin(), 0.5 * t]
+    }
+
+    #[test]
+    fn nearest_on_line3d_basic() {
+        let p = vector![0.0, 1.0, 2.0];
+        let res = nearest_t_3d(p, line3d, -10.0..=10.0, NearestOptions::default());
+        assert!((res.t - 0.0).abs() < 1e-3, "t = {}", res.t);
+        assert!((res.distance - (1.0_f32.hypot(2.0))).abs() < 1e-3);
+        assert!((res.point - vector![0.0, 0.0, 0.0]).norm() < 1e-3);
+    }
+
+    #[test]
+    fn nearest_on_helix_far_point() {
+        let p = vector![2.0, 0.0, 0.0];
+        let res = nearest_t_3d(p, helix, -PI..=PI, NearestOptions::default());
+        // Expect near t ~ 0 (point ~ [1,0,0]) with distance ~ 1
+        assert!(res.t.abs() < 0.2, "t = {}", res.t);
+        assert!((res.distance - 1.0).abs() < 0.1, "d = {}", res.distance);
+    }
+
+    #[test]
+    fn threshold_reject_3d_with_speed_bound() {
+        // For line3d, |C'(t)| = 1
+        let p = vector![100.0, 100.0, 100.0];
+        let opts = NearestOptions { samples: 16, ..Default::default() };
+        let rejected = is_definitely_far_3d(p, line3d, -10.0..=10.0, 50.0, Some(1.0), opts.samples);
+        assert!(rejected);
+        let res = nearest_t_within_3d(p, line3d, -10.0..=10.0, 50.0, Some(1.0), opts);
         assert!(res.is_none());
     }
 }
