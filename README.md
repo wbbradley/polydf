@@ -1,4 +1,4 @@
-polydf — Distance queries for parametric curves (2D & 3D)
+# polydf — Distance queries for parametric curves (2D & 3D)
 
 polydf provides fast nearest-point queries from points to differentiable parametric curves:
 
@@ -47,7 +47,3 @@ Examples
 - `cargo run --example render_curve` (2D image)
 - `cargo run --example render_curve_with_derivative` (2D image with derivative)
 - `cargo run --example nearest_helix_3d` (3D console demo)
-
-License
-- Choose a license before publishing on crates.io (e.g., MIT, Apache-2.0, or dual MIT/Apache-2.0). Add `license = "..."` in Cargo.toml and include a `LICENSE` file if you prefer `license-file`.
-

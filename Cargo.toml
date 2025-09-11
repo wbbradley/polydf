@@ -8,7 +8,7 @@ documentation = "https://docs.rs/polydf"
 keywords = ["geometry", "distance", "curve", "sdf", "nalgebra"]
 categories = ["mathematics", "science"]
 authors = ["Will Bradley"]
-license = "MIT"
+license-file = "LICENSE"
 
 [dependencies]
 nalgebra = "0.34.0"
