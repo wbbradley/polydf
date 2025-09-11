@@ -897,7 +897,10 @@ mod tests {
     fn threshold_reject_3d_with_speed_bound() {
         // For line3d, |C'(t)| = 1
         let p = vector![100.0, 100.0, 100.0];
-        let opts = NearestOptions { samples: 16, ..Default::default() };
+        let opts = NearestOptions {
+            samples: 16,
+            ..Default::default()
+        };
         let rejected = is_definitely_far_3d(p, line3d, -10.0..=10.0, 50.0, Some(1.0), opts.samples);
         assert!(rejected);
         let res = nearest_t_within_3d(p, line3d, -10.0..=10.0, 50.0, Some(1.0), opts);
